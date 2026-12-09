@@ -1,0 +1,80 @@
+name: Website Auto-Update Node.js LTS
+
+on:
+  schedule:
+    - cron: '0 8 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  update-node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check and Update Node Version
+        run: |
+          LATEST_LTS=$(node -e '
+            const https = require("https");
+            const req = https.get("https://nodejs.org/dist/index.json", { timeout: 10000 }, (res) => {
+              let data = "";
+              res.on("data", (chunk) => data += chunk);
+              res.on("end", () => {
+                try {
+                  const releases = JSON.parse(data);
+                  const lts = releases.find(r => r.lts);
+                  if (lts) {
+                    console.log(lts.version.replace("v", "").split(".")[0] + ".x");
+                  } else {
+                    console.log("22.x");
+                  }
+                } catch {
+                  console.log("22.x");
+                }
+              });
+            });
+            req.on("timeout", () => { req.destroy(); console.log("22.x"); });
+            req.on("error", () => console.log("22.x"));
+          ')
+
+          if [ -z "$LATEST_LTS" ]; then
+            LATEST_LTS="22.x"
+          fi
+
+          node -e '
+            const fs = require("fs");
+            const pkgPath = "package.json";
+            if (!fs.existsSync(pkgPath)) process.exit(1);
+            const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+            const targetEngine = process.argv[1];
+            if (!pkg.engines) pkg.engines = {};
+            if (pkg.engines.node !== targetEngine) {
+              pkg.engines.node = targetEngine;
+              fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
+              process.exit(0);
+            } else {
+              process.exit(1);
+            }
+          ' "$LATEST_LTS" && echo "UPDATED=true" >> $GITHUB_ENV || echo "UPDATED=false" >> $GITHUB_ENV
+
+      - name: Commit Updated Node.js Engine
+        if: env.UPDATED == 'true'
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: 'chore(deps): auto-update Node.js engine version in package.json'
+          branch: ${{ github.ref_name }}
+          file_pattern: 'package.json'
