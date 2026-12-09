@@ -1,0 +1,70 @@
+name: Website Performance and SEO Audit
+
+on:
+  push:
+    paths:
+      - 'public/**'
+  schedule:
+    - cron: '0 10 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lighthouse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run Lighthouse SEO and Accessibility Audit
+        run: |
+          WEB_ROOT="public"
+          if [ ! -f "$WEB_ROOT/index.html" ]; then
+            echo "No index.html in $WEB_ROOT, skipping Lighthouse audit."
+            exit 0
+          fi
+          cat << 'EOF' > /tmp/lighthouserc.json
+          {
+            "ci": {
+              "assert": {
+                "assertions": {
+                  "document-title": "error",
+                  "meta-description": "warn",
+                  "html-has-lang": "error",
+                  "viewport": "error",
+                  "image-alt": "warn"
+                }
+              }
+            }
+          }
+          EOF
+          npx --yes http-server "$WEB_ROOT" -p 4173 --silent &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID 2>/dev/null || true" EXIT
+          sleep 2
+          npx --yes @lhci/cli@0.14.x collect --url=http://127.0.0.1:4173/ --numberOfRuns=1
+          npx --yes @lhci/cli@0.14.x assert --config=/tmp/lighthouserc.json
+
+      - name: Upload Lighthouse Report Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lighthouse-report
+          path: .lighthouseci/
+          if-no-files-found: ignore
+          retention-days: 14
