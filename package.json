@@ -1,0 +1,20 @@
+{
+  "name": "gbemisola-oyeniyi",
+  "version": "1.0.0",
+  "description": "",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "build": "vite build",
+    "dev": "npx wrangler pages dev .",
+    "deploy": "npx wrangler pages deploy ."
+  },
+  "dependencies": {},
+  "engines": {
+    "node": "22.x"
+  },
+  "author": "Gbemisola Oyeniyi",
+  "keywords": [
+    "Technology"
+  ]
+}
